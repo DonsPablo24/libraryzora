@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gudang Garapan Pribadi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        .dark body {
+            background-color: #020617; /* slate-950 */
+            background-image:
+                radial-gradient(at 27% 37%, hsla(215, 98%, 61%, 0.1) 0px, transparent 50%),
+                radial-gradient(at 97% 21%, hsla(125, 98%, 72%, 0.1) 0px, transparent 50%),
+                radial-gradient(at 52% 99%, hsla(355, 98%, 61%, 0.1) 0px, transparent 50%);
+        }
+
+        .action-bar {
+            position: sticky;
+            top: 1rem;
+            z-index: 10;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25em 0.6em;
+            font-size: 0.75rem;
+            font-weight: 500;
+            border-radius: 9999px;
+        }
+        .status-badge-aktif { background-color: rgba(34, 197, 94, 0.1); color: #22c55e; }
+        .status-badge-non-aktif { background-color: rgba(239, 68, 68, 0.1); color: #ef4444; }
+
+        .status-badge-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            margin-right: 0.4em;
+        }
+        .status-badge-dot-aktif { background-color: #22c55e; }
+        .status-badge-dot-non-aktif { background-color: #ef4444; }
+        
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .blinking-dot { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        .animate-shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        .copyable { cursor: pointer; transition: color 0.2s; }
+        .copyable:hover { color: #60a5fa; }
+        .copied-feedback { color: #22c55e !important; font-style: italic; }
+
+        .toast {
+            position: fixed;
+            bottom: 1.5rem;
+            right: 1.5rem;
+            transform: translateY(200%);
+            opacity: 0;
+            transition: transform 0.3s ease, opacity 0.3s ease;
+            z-index: 50;
+        }
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-slate-900 text-gray-800 dark:text-gray-200">
+
+    <!-- Voucher Gate -->
+    <div id="voucher-gate" class="fixed inset-0 bg-slate-950 flex items-center justify-center z-50 backdrop-blur-sm">
+        <div class="p-8 bg-slate-800/80 border border-slate-300/10 rounded-xl shadow-lg w-full max-w-sm m-4 text-center">
+            <h2 class="text-3xl font-bold text-white mb-2">Zora Library</h2>
+            <p class="text-gray-400 mb-6">Input Code.</p>
+            <form id="voucher-form">
+                <input type="text" id="voucher-input" placeholder="Kode Voucher" class="w-full text-center bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 text-lg p-3 tracking-widest uppercase transition-colors">
+                <p id="voucher-error" class="text-red-400 text-sm mt-2 h-5"></p>
+                <button type="submit" class="mt-4 w-full px-4 py-3 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors">Buka Akses</button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Main App Container (Initially Hidden) -->
+    <div id="main-app" class="hidden">
+        <!-- Toast Notification Container -->
+        <div id="toast-container"></div>
+
+        <!-- Modals Container -->
+        <div id="modal-container">
+            <!-- Detail Modal -->
+            <div id="detail-modal" class="hidden fixed inset-0 bg-black bg-opacity-70 backdrop-blur-sm flex items-center justify-center z-40">
+                <div class="p-6 bg-slate-800/80 border border-slate-300/10 rounded-xl shadow-lg w-full max-w-lg m-4">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 id="detail-title" class="text-2xl font-bold text-white">Detail Akun</h2>
+                        <button id="close-detail-modal-btn" class="p-1 text-gray-400 hover:text-white rounded-full text-2xl leading-none">&times;</button>
+                    </div>
+                    <div id="detail-content" class="space-y-2 text-sm">
+                        <!-- Details will be populated here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="min-h-screen flex flex-col items-center p-4 sm:p-6 lg:p-8">
+            <header class="w-full max-w-7xl mb-6 text-center">
+                <h1 class="text-4xl sm:text-5xl font-bold text-gray-900 dark:text-white">Zora Library</h1>
+                <p class="mt-2 text-lg text-gray-600 dark:text-gray-400">By:DonsXYZ.</p>
+            </header>
+
+            <main class="w-full max-w-7xl">
+                <!-- Quick Stats Section -->
+                <section id="quick-stats" class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+                    <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                        <h3 class="text-sm font-medium text-gray-400">Total Akun</h3>
+                        <p id="stats-total" class="text-2xl font-semibold text-white">0</p>
+                    </div>
+                    <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                        <h3 class="text-sm font-medium text-gray-400">Aktif</h3>
+                        <p id="stats-aktif" class="text-2xl font-semibold text-green-400">0</p>
+                    </div>
+                    <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                        <h3 class="text-sm font-medium text-gray-400">Non-Aktif</h3>
+                        <p id="stats-non-aktif" class="text-2xl font-semibold text-red-400">0</p>
+                    </div>
+                    <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                        <h3 class="text-sm font-medium text-gray-400">Total Pendapatan</h3>
+                        <p id="stats-pendapatan" class="text-2xl font-semibold text-cyan-400">Rp 0</p>
+                    </div>
+                    <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg flex items-center justify-center gap-4">
+                        <button id="add-account-btn" class="px-4 py-2 w-full bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors text-sm">Tambah Akun</button>
+                    </div>
+                </section>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <!-- Kolom Kiri -->
+                    <div class="lg:col-span-1 flex flex-col gap-6">
+                        <!-- Form Tambah/Edit Akun (dalam Modal) -->
+                        <div id="form-modal" class="hidden fixed inset-0 bg-black bg-opacity-70 backdrop-blur-sm flex items-center justify-center z-40">
+                            <div class="p-6 bg-slate-800/80 border border-slate-300/10 rounded-xl shadow-lg w-full max-w-md m-4">
+                                <h2 id="form-title" class="text-2xl font-bold mb-4 text-white">Tambah Akun Baru</h2>
+                                <form id="addGarapanForm" class="space-y-4">
+                                    <input type="hidden" id="edit-id">
+                                    <div>
+                                        <label for="username" class="block text-sm font-medium text-gray-300">Username</label>
+                                        <input type="text" id="username" required class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                                    </div>
+                                    <div>
+                                        <label for="address" class="block text-sm font-medium text-gray-300">Address / ID</label>
+                                        <input type="text" id="address" required class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                                    </div>
+                                    <div>
+                                        <label for="privatekey" class="block text-sm font-medium text-gray-300">PrivateKey</label>
+                                        <input type="password" id="privatekey" required class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                                    </div>
+                                    <div>
+                                        <label for="email" class="block text-sm font-medium text-gray-300">Email</label>
+                                        <input type="email" id="email" required class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                                    </div>
+                                    <div>
+                                        <label for="avatar" class="block text-sm font-medium text-gray-300">Avatar (Gambar)</label>
+                                        <input type="file" id="avatar" accept="image/*" class="mt-1 block w-full text-sm text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 dark:file:bg-slate-700 dark:file:text-slate-300 file:text-blue-700 hover:file:bg-blue-100 dark:hover:file:bg-slate-600">
+                                        <img id="avatar-preview" src="" alt="Avatar Preview" class="hidden mt-2 w-16 h-16 rounded-full object-cover"/>
+                                    </div>
+                                    <div class="flex gap-4 pt-2">
+                                        <button type="button" id="cancel-form-btn" class="w-full px-4 py-2 bg-slate-600 text-white font-semibold rounded-lg hover:bg-slate-700 transition-colors">Batal</button>
+                                        <button type="submit" class="w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors">Simpan</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+
+                        <!-- Form Tambah Pendapatan (dalam Modal) -->
+                        <div id="income-form-modal" class="hidden fixed inset-0 bg-black bg-opacity-70 backdrop-blur-sm flex items-center justify-center z-40">
+                            <div class="p-6 bg-slate-800/80 border border-slate-300/10 rounded-xl shadow-lg w-full max-w-md m-4">
+                                <h2 class="text-2xl font-bold mb-4 text-white">Tambah Pemasukan</h2>
+                                <form id="addIncomeForm" class="space-y-4">
+                                    <div>
+                                        <label for="income-account-select" class="block text-sm font-medium text-gray-300">Pilih Akun</label>
+                                        <select id="income-account-select" required class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"></select>
+                                    </div>
+                                    <div>
+                                        <label for="income-amount" class="block text-sm font-medium text-gray-300">Jumlah (Rp)</label>
+                                        <input type="number" id="income-amount" placeholder="Contoh: 50000" required class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                                    </div>
+                                    <div>
+                                        <label for="income-notes" class="block text-sm font-medium text-gray-300">Catatan (Opsional)</label>
+                                        <textarea id="income-notes" rows="3" placeholder="Contoh: Penjualan aset A" class="mt-1 block w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"></textarea>
+                                    </div>
+                                    <div class="flex gap-4 pt-2">
+                                        <button type="button" id="cancel-income-form-btn" class="w-full px-4 py-2 bg-slate-600 text-white font-semibold rounded-lg hover:bg-slate-700 transition-colors">Batal</button>
+                                        <button type="submit" class="w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors">Simpan</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+
+                        <!-- Pendapatan Section -->
+                        <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                            <div class="flex justify-between items-center mb-3">
+                                <h2 class="text-lg font-bold text-white">Ringkasan Pendapatan</h2>
+                                <button id="add-income-btn" class="px-3 py-1 bg-cyan-600 text-white font-semibold rounded-lg hover:bg-cyan-700 transition-colors text-xs">Tambah</button>
+                            </div>
+                            <div id="income-log" class="space-y-3 text-xs h-48 overflow-y-auto pr-2">
+                                <!-- Income log entries will be here -->
+                            </div>
+                        </div>
+
+                        <!-- Activity Log -->
+                        <div class="p-4 bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                            <h2 class="text-lg font-bold mb-3 text-white">Log Aktivitas</h2>
+                            <div id="activity-log" class="space-y-3 text-xs h-48 overflow-y-auto pr-2">
+                                <!-- Log entries will be here -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Kolom Kanan (Tabel Akun) -->
+                    <div class="lg:col-span-2">
+                        <!-- Action Bar -->
+                        <div class="action-bar p-3 bg-slate-800/70 backdrop-blur-xl border border-slate-300/10 rounded-lg mb-4 flex items-center gap-4">
+                            <div class="flex-grow">
+                                <input type="search" id="search-input" placeholder="Cari username, email, atau address..." class="w-full bg-slate-900/50 border-slate-700 rounded-md shadow-sm text-sm focus:ring-blue-500 focus:border-blue-500">
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button data-status="all" class="filter-btn px-3 py-1 text-sm rounded-md bg-blue-600 text-white">Semua</button>
+                                <button data-status="aktif" class="filter-btn px-3 py-1 text-sm rounded-md bg-slate-700 hover:bg-slate-600 text-gray-300">Aktif</button>
+                                <button data-status="non-aktif" class="filter-btn px-3 py-1 text-sm rounded-md bg-slate-700 hover:bg-slate-600 text-gray-300">Non-Aktif</button>
+                            </div>
+                        </div>
+                        
+                        <!-- Accounts Table -->
+                        <div class="overflow-x-auto bg-slate-800/50 backdrop-blur-xl border border-slate-300/10 rounded-lg">
+                            <table class="w-full text-sm text-left text-gray-300">
+                                <thead class="text-xs text-gray-400 uppercase bg-slate-700/50">
+                                    <tr>
+                                        <th scope="col" class="p-4"><input type="checkbox" id="select-all" class="rounded border-gray-600 bg-gray-900 text-blue-600 focus:ring-blue-600"></th>
+                                        <th scope="col" class="px-6 py-3">Akun</th>
+                                        <th scope="col" class="px-6 py-3">Address</th>
+                                        <th scope="col" class="px-6 py-3">Status</th>
+                                        <th scope="col" class="px-6 py-3">Ditambahkan</th>
+                                        <th scope="col" class="px-6 py-3"><span class="sr-only">Aksi</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="garapan-table-body">
+                                    <!-- Table rows will be here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- VOUCHER AUTHENTICATION ---
+        const VOUCHER_KEY = 'vaultAccessGranted';
+        const VALID_VOUCHERS = ['DONS', 'ZORA']; // Ganti dengan kode voucher Anda
+
+        const voucherGate = document.getElementById('voucher-gate');
+        const mainApp = document.getElementById('main-app');
+        const voucherForm = document.getElementById('voucher-form');
+        const voucherInput = document.getElementById('voucher-input');
+        const voucherError = document.getElementById('voucher-error');
+
+        const checkAccess = () => {
+            if (sessionStorage.getItem(VOUCHER_KEY) === 'true') {
+                voucherGate.style.display = 'none'; // Use display none to remove from layout
+                mainApp.classList.remove('hidden');
+                initializeApp();
+            } else {
+                voucherGate.style.display = 'flex'; // Use flex to show it
+                mainApp.classList.add('hidden');
+            }
+        };
+
+        voucherForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const enteredCode = voucherInput.value.trim().toUpperCase();
+            voucherError.textContent = '';
+            voucherInput.classList.remove('border-red-500');
+
+            if (VALID_VOUCHERS.includes(enteredCode)) {
+                sessionStorage.setItem(VOUCHER_KEY, 'true');
+                voucherGate.style.transition = 'opacity 0.5s ease';
+                voucherGate.style.opacity = '0';
+                setTimeout(() => {
+                    checkAccess();
+                }, 500);
+            } else {
+                voucherError.textContent = 'Kode voucher tidak valid.';
+                voucherInput.classList.add('border-red-500', 'animate-shake');
+                setTimeout(() => {
+                    voucherInput.classList.remove('animate-shake');
+                }, 500);
+            }
+        });
+
+
+        // --- MAIN APPLICATION LOGIC ---
+        const initializeApp = () => {
+            // DOM Elements
+            const garapanForm = document.getElementById('addGarapanForm');
+            const tableBody = document.getElementById('garapan-table-body');
+            const formModal = document.getElementById('form-modal');
+            const addAccountBtn = document.getElementById('add-account-btn');
+            const cancelFormBtn = document.getElementById('cancel-form-btn');
+            const formTitle = document.getElementById('form-title');
+            const searchInput = document.getElementById('search-input');
+            const detailModal = document.getElementById('detail-modal');
+            const closeDetailModalBtn = document.getElementById('close-detail-modal-btn');
+            const detailContent = document.getElementById('detail-content');
+            const avatarInput = document.getElementById('avatar');
+            const avatarPreview = document.getElementById('avatar-preview');
+            const incomeFormModal = document.getElementById('income-form-modal');
+            const addIncomeBtn = document.getElementById('add-income-btn');
+            const cancelIncomeFormBtn = document.getElementById('cancel-income-form-btn');
+            const addIncomeForm = document.getElementById('addIncomeForm');
+            
+            // State
+            let garapanData = JSON.parse(localStorage.getItem('garapanData')) || [];
+            let incomeData = JSON.parse(localStorage.getItem('incomeData')) || [];
+            let activityLog = JSON.parse(localStorage.getItem('activityLog')) || [];
+            let filters = { status: 'all', search: '' };
+
+            // --- UTILITY FUNCTIONS ---
+            const saveData = () => {
+                localStorage.setItem('garapanData', JSON.stringify(garapanData));
+                localStorage.setItem('incomeData', JSON.stringify(incomeData));
+                localStorage.setItem('activityLog', JSON.stringify(activityLog));
+            };
+
+            const logActivity = (message) => {
+                activityLog.unshift({ message, timestamp: new Date() });
+                if (activityLog.length > 50) activityLog.pop();
+                renderActivityLog();
+            };
+
+            const showToast = (message, type = 'success') => {
+                const container = document.getElementById('toast-container');
+                const toast = document.createElement('div');
+                const bgColor = type === 'success' ? 'bg-green-500' : 'bg-red-500';
+                toast.className = `toast p-4 rounded-lg text-white shadow-lg ${bgColor}`;
+                toast.textContent = message;
+                container.appendChild(toast);
+                
+                setTimeout(() => toast.classList.add('show'), 10);
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                    setTimeout(() => toast.remove(), 300);
+                }, 3000);
+            };
+            
+            const fallbackCopyToClipboard = (text, successMessage) => {
+                const textArea = document.createElement("textarea");
+                textArea.value = text;
+                textArea.style.position = 'fixed';
+                textArea.style.top = '-9999px';
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                    showToast(successMessage);
+                } catch (err) {
+                    showToast('Gagal menyalin!', 'error');
+                    console.error('Fallback copy failed', err);
+                }
+                document.body.removeChild(textArea);
+            };
+
+            const copyToClipboard = (text, successMessage) => {
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text).then(() => {
+                        showToast(successMessage);
+                    }).catch(err => {
+                        console.warn('Modern copy failed, using fallback.', err);
+                        fallbackCopyToClipboard(text, successMessage);
+                    });
+                } else {
+                    fallbackCopyToClipboard(text, successMessage);
+                }
+            };
+
+            const formatDate = (dateString) => {
+                const date = new Date(dateString);
+                return date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+            };
+            
+            const formatCurrency = (amount) => {
+                return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
+            };
+
+            const truncateText = (text, len = 10) => {
+                if (typeof text === 'string' && text.length > len) {
+                    return `${text.substring(0, 6)}...${text.substring(text.length - 4)}`;
+                }
+                return text;
+            };
+
+            // --- RENDER FUNCTIONS ---
+            const renderGarapanTable = () => {
+                const filteredData = garapanData
+                    .filter(item => {
+                        const searchMatch = filters.search.length === 0 ||
+                            item.username.toLowerCase().includes(filters.search) ||
+                            item.email.toLowerCase().includes(filters.search) ||
+                            item.address.toLowerCase().includes(filters.search);
+                        const statusMatch = filters.status === 'all' || item.status === filters.status;
+                        return searchMatch && statusMatch;
+                    })
+                    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+                tableBody.innerHTML = '';
+
+                if (filteredData.length === 0) {
+                    tableBody.innerHTML = `
+                        <tr class="bg-slate-800/50">
+                            <td colspan="6" class="text-center py-12 px-6">
+                                <h3 class="text-xl font-medium text-white">Tidak ada data ditemukan.</h3>
+                                <p class="text-gray-400 mt-2">Coba ubah filter atau tambahkan akun baru.</p>
+                            </td>
+                        </tr>`;
+                    return;
+                }
+
+                filteredData.forEach(item => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'border-b border-slate-700 hover:bg-slate-700/50';
+                    tr.dataset.id = item.id;
+
+                    const statusClass = item.status === 'aktif' ? 'status-badge-aktif' : 'status-badge-non-aktif';
+                    const statusDotClass = item.status === 'aktif' ? 'status-badge-dot-aktif' : 'status-badge-dot-non-aktif';
+                    
+                    const avatarHTML = item.avatarImage 
+                        ? `<img src="${item.avatarImage}" class="w-8 h-8 rounded-full object-cover">` 
+                        : `<div class="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-slate-400 text-xs font-bold">${item.username.charAt(0).toUpperCase()}</div>`;
+
+                    tr.innerHTML = `
+                        <td class="p-4"><input type="checkbox" data-id="${item.id}" class="row-checkbox rounded border-gray-600 bg-gray-900 text-blue-600 focus:ring-blue-600"></td>
+                        <td class="px-6 py-4 font-medium text-white flex items-center gap-3">
+                            ${avatarHTML}
+                            <span>${item.username}</span>
+                        </td>
+                        <td class="px-6 py-4">${truncateText(item.address)}</td>
+                        <td class="px-6 py-4">
+                            <span class="status-badge ${statusClass}">
+                                <span class="status-badge-dot ${statusDotClass}"></span>
+                                ${item.status}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4">${formatDate(item.createdAt)}</td>
+                        <td class="px-6 py-4 text-right relative">
+                            <button class="action-menu-btn p-1 text-gray-400 hover:text-white rounded-full">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" /></svg>
+                            </button>
+                            <div class="action-menu hidden absolute right-4 w-48 bg-slate-700 rounded-md shadow-lg z-20 border border-slate-600">
+                                <button class="detail-btn flex items-center gap-3 w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-slate-600 rounded-t-md">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z" /><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.02 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" /></svg>
+                                    <span>Lihat Detail</span>
+                                </button>
+                                <button class="toggle-status-btn flex items-center gap-3 w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-slate-600">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v5a1 1 0 102 0V7z" clip-rule="evenodd" /></svg>
+                                    <span>Ubah Status</span>
+                                </button>
+                                <button class="delete-btn flex items-center gap-3 w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-slate-600 rounded-b-md">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg>
+                                    <span>Hapus</span>
+                                </button>
+                            </div>
+                        </td>
+                    `;
+                    tableBody.appendChild(tr);
+                });
+            };
+
+            const updateStats = () => {
+                document.getElementById('stats-total').textContent = garapanData.length;
+                document.getElementById('stats-aktif').textContent = garapanData.filter(i => i.status === 'aktif').length;
+                document.getElementById('stats-non-aktif').textContent = garapanData.filter(i => i.status === 'non-aktif').length;
+                const totalPendapatan = incomeData.reduce((sum, item) => sum + item.amount, 0);
+                document.getElementById('stats-pendapatan').textContent = formatCurrency(totalPendapatan);
+            };
+
+            const renderActivityLog = () => {
+                const logContainer = document.getElementById('activity-log');
+                logContainer.innerHTML = activityLog.map(log => `
+                    <div class="flex items-start gap-2 text-gray-400">
+                        <svg class="h-3 w-3 mt-1 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg>
+                        <div>
+                            <p class="text-gray-300">${log.message}</p>
+                            <p class="text-gray-500">${new Date(log.timestamp).toLocaleString('id-ID')}</p>
+                        </div>
+                    </div>
+                `).join('');
+            };
+
+            const renderIncomeLog = () => {
+                const logContainer = document.getElementById('income-log');
+                const sortedIncome = [...incomeData].sort((a,b) => new Date(b.date) - new Date(a.date));
+
+                if(sortedIncome.length === 0) {
+                    logContainer.innerHTML = `<p class="text-gray-400 text-center py-4">Belum ada pemasukan.</p>`;
+                    return;
+                }
+
+                logContainer.innerHTML = sortedIncome.map(log => `
+                    <div class="p-2 rounded-md bg-slate-700/50">
+                        <div class="flex justify-between items-center">
+                            <span class="font-bold text-cyan-400">${formatCurrency(log.amount)}</span>
+                            <span class="text-gray-300 font-medium">${log.accountUsername}</span>
+                        </div>
+                        <p class="text-gray-400 mt-1">${log.notes || '...'}</p>
+                    </div>
+                `).join('');
+            };
+
+            // --- MODAL & FORM HANDLING ---
+            const openFormModal = (item = null) => {
+                garapanForm.reset();
+                avatarPreview.classList.add('hidden');
+                avatarPreview.src = '';
+                if (item) {
+                    // Edit logic
+                } else {
+                    formTitle.textContent = 'Tambah Akun Baru';
+                    document.getElementById('edit-id').value = '';
+                }
+                formModal.classList.remove('hidden');
+            };
+            const closeFormModal = () => formModal.classList.add('hidden');
+
+            const openIncomeModal = () => {
+                addIncomeForm.reset();
+                const select = document.getElementById('income-account-select');
+                select.innerHTML = '<option value="" disabled selected>Pilih sebuah akun</option>';
+                if(garapanData.length === 0) {
+                    select.innerHTML = '<option value="" disabled selected>Tidak ada akun</option>';
+                }
+                garapanData.forEach(acc => {
+                    const option = document.createElement('option');
+                    option.value = acc.id;
+                    option.textContent = acc.username;
+                    select.appendChild(option);
+                });
+                incomeFormModal.classList.remove('hidden');
+            };
+            const closeIncomeModal = () => incomeFormModal.classList.add('hidden');
+
+            const openDetailModal = (item) => {
+                document.getElementById('detail-title').textContent = `Detail Akun: ${item.username}`;
+                const avatarHTML = item.avatarImage
+                    ? `<img src="${item.avatarImage}" class="w-24 h-24 rounded-full object-cover border-2 border-slate-600">`
+                    : `<div class="w-24 h-24 rounded-full bg-slate-700 flex items-center justify-center text-slate-400 text-4xl font-bold">${item.username.charAt(0).toUpperCase()}</div>`;
+
+                detailContent.innerHTML = `
+                    <div class="flex justify-center mb-4">${avatarHTML}</div>
+                    <div class="flex items-center p-2 rounded-md hover:bg-slate-700/50 group">
+                        <span class="font-semibold text-gray-400 w-28 flex-shrink-0">Username:</span>
+                        <span class="text-white font-bold flex-grow">${item.username}</span>
+                        <button class="detail-copy-btn p-1 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity" data-copy-text="${item.username}" title="Copy Username"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" /><path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h6a2 2 0 00-2-2H5z" /></svg></button>
+                    </div>
+                    <div class="flex items-center p-2 rounded-md hover:bg-slate-700/50 group">
+                        <span class="font-semibold text-gray-400 w-28 flex-shrink-0">Address:</span>
+                        <span class="text-white font-mono flex-grow break-all">${item.address}</span>
+                        <button class="detail-copy-btn p-1 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity" data-copy-text="${item.address}" title="Copy Address"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" /><path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h6a2 2 0 00-2-2H5z" /></svg></button>
+                    </div>
+                    <div class="flex items-center p-2 rounded-md hover:bg-slate-700/50 group">
+                        <span class="font-semibold text-gray-400 w-28 flex-shrink-0">Email:</span>
+                        <span class="text-white flex-grow break-all">${item.email}</span>
+                        <button class="detail-copy-btn p-1 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity" data-copy-text="${item.email}" title="Copy Email"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" /><path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h6a2 2 0 00-2-2H5z" /></svg></button>
+                    </div>
+                    <div class="flex items-center p-2 rounded-md hover:bg-slate-700/50 group">
+                        <span class="font-semibold text-gray-400 w-28 flex-shrink-0">PrivateKey:</span>
+                        <span id="detail-pk-value" class="text-white font-mono flex-grow break-all" data-full-pk="${item.privatekey}">••••••••••••••••••••••••••</span>
+                        <div class="flex items-center"><button id="reveal-pk-btn" class="p-1 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity" title="Reveal/Hide"><svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z" /><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.02 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" /></svg></button><button class="detail-copy-btn p-1 text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity" data-copy-text="${item.privatekey}" title="Copy PrivateKey"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" /><path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h6a2 2 0 00-2-2H5z" /></svg></button></div>
+                    </div>
+                `;
+                detailModal.classList.remove('hidden');
+            };
+            const closeDetailModal = () => detailModal.classList.add('hidden');
+
+            garapanForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const avatarFile = avatarInput.files[0];
+
+                const processAndSave = (avatarDataURL = null) => {
+                    const newGarapan = {
+                        id: Date.now(),
+                        username: document.getElementById('username').value,
+                        address: document.getElementById('address').value,
+                        privatekey: document.getElementById('privatekey').value,
+                        email: document.getElementById('email').value,
+                        avatarImage: avatarDataURL,
+                        status: 'non-aktif',
+                        createdAt: new Date()
+                    };
+                    garapanData.unshift(newGarapan);
+                    logActivity(`Akun "${newGarapan.username}" ditambahkan.`);
+                    showToast('Akun berhasil ditambahkan!');
+                    saveData();
+                    renderAll();
+                    closeFormModal();
+                };
+
+                if (avatarFile) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => processAndSave(e.target.result);
+                    reader.readAsDataURL(file);
+                } else {
+                    processAndSave();
+                }
+            });
+
+            addIncomeForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const accountId = parseInt(document.getElementById('income-account-select').value);
+                const amount = parseFloat(document.getElementById('income-amount').value);
+                const notes = document.getElementById('income-notes').value;
+
+                if (isNaN(accountId) || isNaN(amount)) {
+                    showToast('Akun dan jumlah harus diisi.', 'error');
+                    return;
+                }
+
+                const account = garapanData.find(acc => acc.id === accountId);
+                if (!account) return;
+
+                const newIncome = {
+                    id: Date.now(),
+                    accountId,
+                    accountUsername: account.username,
+                    amount,
+                    notes,
+                    date: new Date()
+                };
+
+                incomeData.unshift(newIncome);
+                logActivity(`Pemasukan ${formatCurrency(amount)} dari "${account.username}" ditambahkan.`);
+                showToast('Pemasukan berhasil ditambahkan!');
+                saveData();
+                renderAll();
+                closeIncomeModal();
+            });
+
+
+            // --- EVENT LISTENERS ---
+            addAccountBtn.addEventListener('click', () => openFormModal());
+            cancelFormBtn.addEventListener('click', closeFormModal);
+            addIncomeBtn.addEventListener('click', openIncomeModal);
+            cancelIncomeFormBtn.addEventListener('click', closeIncomeModal);
+            closeDetailModalBtn.addEventListener('click', closeDetailModal);
+
+            avatarInput.addEventListener('change', () => {
+                const file = avatarInput.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        avatarPreview.src = e.target.result;
+                        avatarPreview.classList.remove('hidden');
+                    };
+                    reader.readAsDataURL(file);
+                } else {
+                    avatarPreview.classList.add('hidden');
+                }
+            });
+
+            detailModal.addEventListener('click', e => {
+                const copyBtn = e.target.closest('.detail-copy-btn');
+                const revealBtn = e.target.closest('#reveal-pk-btn');
+                if (copyBtn) {
+                    const textToCopy = copyBtn.dataset.copyText;
+                    copyToClipboard(textToCopy, `'${truncateText(textToCopy, 20)}...' disalin!`);
+                }
+                if (revealBtn) {
+                    const pkValueSpan = document.getElementById('detail-pk-value');
+                    const isMasked = pkValueSpan.textContent.includes('•');
+                    pkValueSpan.textContent = isMasked ? pkValueSpan.dataset.fullPk : '•'.repeat(30);
+                }
+            });
+            
+            tableBody.addEventListener('click', e => {
+                const actionMenuBtn = e.target.closest('.action-menu-btn');
+                
+                if (actionMenuBtn) {
+                    const menu = actionMenuBtn.nextElementSibling;
+                    const isHidden = menu.classList.contains('hidden');
+                    
+                    document.querySelectorAll('.action-menu').forEach(m => m.classList.add('hidden'));
+
+                    if(isHidden) {
+                        menu.classList.remove('hidden');
+                        const menuRect = menu.getBoundingClientRect();
+                        const bodyRect = document.body.getBoundingClientRect();
+                        if (menuRect.bottom > (window.innerHeight || document.documentElement.clientHeight)) {
+                            menu.style.top = 'auto';
+                            menu.style.bottom = '100%';
+                        } else {
+                            menu.style.top = '100%';
+                            menu.style.bottom = 'auto';
+                        }
+                    }
+                    return;
+                }
+
+                const actionButton = e.target.closest('.detail-btn, .toggle-status-btn, .delete-btn');
+                if (actionButton) {
+                    const tr = actionButton.closest('tr');
+                    const id = parseInt(tr.dataset.id);
+                    const item = garapanData.find(i => i.id === id);
+                    if (!item) return;
+
+                    if (actionButton.classList.contains('detail-btn')) {
+                        openDetailModal(item);
+                    } else if (actionButton.classList.contains('toggle-status-btn')) {
+                        item.status = item.status === 'aktif' ? 'non-aktif' : 'aktif';
+                        logActivity(`Status "${item.username}" diubah menjadi ${item.status}.`);
+                        saveData();
+                        renderAll();
+                    } else if (actionButton.classList.contains('delete-btn')) {
+                        if (confirm(`Yakin ingin menghapus akun "${item.username}"?`)) {
+                            garapanData = garapanData.filter(i => i.id !== id);
+                            logActivity(`Akun "${item.username}" dihapus.`);
+                            showToast('Akun berhasil dihapus.', 'error');
+                            saveData();
+                            renderAll();
+                        }
+                    }
+                    actionButton.closest('.action-menu').classList.add('hidden');
+                }
+            });
+
+            document.addEventListener('click', e => {
+                if (!e.target.closest('.action-menu-btn')) {
+                    document.querySelectorAll('.action-menu').forEach(menu => menu.classList.add('hidden'));
+                }
+            });
+
+            searchInput.addEventListener('input', e => {
+                filters.search = e.target.value.toLowerCase();
+                renderGarapanTable();
+            });
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelector('.filter-btn.bg-blue-600').classList.replace('bg-blue-600', 'bg-slate-700');
+                    btn.classList.replace('bg-slate-700', 'bg-blue-600');
+                    filters.status = btn.dataset.status;
+                    renderGarapanTable();
+                });
+            });
+
+            // --- INITIAL RENDER ---
+            const renderAll = () => {
+                renderGarapanTable();
+                updateStats();
+                renderActivityLog();
+                renderIncomeLog();
+            };
+
+            renderAll();
+        };
+
+        // Initial check on page load
+        checkAccess();
+    });
+    </script>
+</body>
+</html>
+
